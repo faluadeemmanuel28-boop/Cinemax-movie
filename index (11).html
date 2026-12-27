@@ -1,0 +1,285 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090909">
+<title>CINEMAX</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090909;color:white;font-family:Arial,sans-serif}
+header{background:#151515;padding:15px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.logo{font-size:25px;color:#e50914;font-weight:bold}
+nav{display:flex;gap:6px}
+button{background:#292929;color:white;border:0;padding:10px;border-radius:5px;cursor:pointer}
+button.active,.red{background:#e50914}
+.search{display:flex;gap:8px;padding:14px}
+input{min-width:0;flex:1;background:#191919;border:1px solid #444;color:white;padding:12px;border-radius:5px}
+h2{margin:15px}
+#message{padding:12px;color:#bbb}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:12px;padding:12px}
+.card{background:#171717;border-radius:8px;overflow:hidden}
+.poster{aspect-ratio:2/3;background:#252525}
+.poster img{width:100%;height:100%;object-fit:cover}
+.card h3{font-size:14px;margin:8px}
+.card small{display:block;color:#aaa;margin:8px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:7px}
+.actions button{font-size:11px}
+#playerBox{display:none;margin:12px;background:#151515;padding:12px;border-radius:8px}
+#playerBox:fullscreen{
+ margin:0;padding:12px;background:black;
+ width:100%;height:100%;display:flex;
+ flex-direction:column;justify-content:center;
+}
+#playerBox:fullscreen video{
+ width:100%;height:auto;max-height:75vh;object-fit:contain
+}
+video{display:block;width:100%;max-height:60vh;background:black}
+.player-title{font-size:17px;margin:5px 0 12px}
+#progress{width:100%;accent-color:#e50914}
+.time{display:flex;justify-content:space-between;color:#bbb;font-size:12px}
+.controls{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.controls button{font-size:17px;min-width:45px}
+.controls .main{background:#e50914;font-size:21px}
+.extra{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+#volume{width:90px;accent-color:#e50914}
+#details{display:none;margin:12px;padding:15px;background:#171717;border-radius:8px}
+#details img{width:110px;float:left;margin-right:12px}
+footer{text-align:center;color:#777;padding:25px}
+</style>
+</head>
+
+<body>
+<header>
+ <div class="logo">CINEMAX</div>
+ <nav>
+  <button id="filmsBtn" class="active" onclick="setMode('films')">Films</button>
+  <button id="showsBtn" onclick="setMode('shows')">TV Shows</button>
+  <button id="listBtn" onclick="showMyList()">My List</button>
+ </nav>
+</header>
+
+<div class="search">
+ <input id="searchInput" placeholder="Search films and shows..."
+ onkeydown="if(event.key==='Enter')searchContent()">
+ <button class="red" onclick="searchContent()">Search</button>
+</div>
+
+<h2 id="heading">Films</h2>
+<div id="message">Loading...</div>
+<div class="grid" id="results"></div>
+<div id="details"></div>
+
+<div id="playerBox">
+ <div class="player-title" id="playingTitle">CINEMAX Player</div>
+ <video id="video" playsinline controls></video>
+
+ <input type="range" id="progress" min="0" max="100" value="0">
+ <div class="time">
+  <span id="currentTime">0:00</span>
+  <span id="duration">0:00</span>
+ </div>
+
+ <div class="controls">
+  <button onclick="previousVideo()">⏮</button>
+  <button onclick="seekBy(-10)">↶10</button>
+  <button class="main" id="playBtn" onclick="togglePlay()">▶</button>
+  <button onclick="seekBy(10)">10↷</button>
+  <button onclick="nextVideo()">⏭</button>
+ </div>
+
+ <div class="extra">
+  <button onclick="toggleMute()">🔊</button>
+  <input id="volume" type="range" min="0" max="1" step="0.1" value="1">
+  <button onclick="enterFullscreenAndRotate()">⛶ Fullscreen + Rotate</button>
+  <button onclick="rotateScreen()">↻ Rotate</button>
+  <button onclick="stopVideo()">✕ Close</button>
+ </div>
+</div>
+
+<footer>CINEMAX · Your movie experience</footer>
+
+<script>
+let mode="films",currentItems=[],playlist=[],currentIndex=0;
+let savedItems=JSON.parse(localStorage.getItem("cinemaxList")||"[]");
+const video=document.getElementById("video");
+const results=document.getElementById("results");
+const message=document.getElementById("message");
+const playerBox=document.getElementById("playerBox");
+
+function setMode(m){
+ mode=m;
+ filmsBtn.classList.toggle("active",m==="films");
+ showsBtn.classList.toggle("active",m==="shows");
+ listBtn.classList.remove("active");
+ heading.textContent=m==="films"?"Films":"TV Shows";
+ searchContentDefault();
+}
+async function searchContentDefault(){
+ searchInput.value="";
+ if(mode==="films")searchFilms("public domain");
+ else searchShows("popular");
+}
+async function searchContent(){
+ let q=searchInput.value.trim();
+ if(!q){searchContentDefault();return}
+ if(mode==="films")searchFilms(q);else searchShows(q);
+}
+async function searchFilms(q){
+ results.innerHTML="";message.textContent="Searching films...";
+ try{
+  let url="https://archive.org/advancedsearch.php?q="+
+  encodeURIComponent("mediatype:movies AND collection:opensource_movies AND title:("+q+")")+
+  "&fl[]=identifier&fl[]=title&fl[]=year&rows=30&output=json";
+  let r=await fetch(url),data=await r.json();
+  currentItems=(data.response.docs||[]).map(x=>({
+   id:x.identifier,title:x.title||x.identifier,year:x.year||"",type:"film"
+  }));
+  renderCards(currentItems);
+ }catch(e){message.textContent="Unable to load films. Check internet."}
+}
+async function searchShows(q){
+ results.innerHTML="";message.textContent="Searching shows...";
+ try{
+  let url=q==="popular"?"https://api.tvmaze.com/shows?page=0":
+  "https://api.tvmaze.com/search/shows?q="+encodeURIComponent(q);
+  let r=await fetch(url),data=await r.json();
+  let arr=q==="popular"?data.slice(0,30):data.map(x=>x.show);
+  currentItems=arr.map(x=>({
+   id:x.id,title:x.name,year:x.premiered||"",
+   image:x.image?.original||x.image?.medium||"",
+   summary:x.summary||"",type:"show"
+  }));
+  renderCards(currentItems);
+ }catch(e){message.textContent="Unable to load shows."}
+}
+function posterURL(item){
+ return item.type==="show"?item.image:
+ "https://archive.org/services/img/"+encodeURIComponent(item.id);
+}
+function renderCards(items){
+ results.innerHTML="";message.textContent=items.length?"":"No results found.";
+ items.forEach(item=>{
+  let card=document.createElement("div");card.className="card";
+  let poster=document.createElement("div");poster.className="poster";
+  let img=document.createElement("img");img.loading="lazy";img.alt=item.title;
+  img.src=posterURL(item);
+  img.onerror=()=>{img.onerror=null;img.src="https://placehold.co/400x600/171717/ffffff?text=CINEMAX"};
+  poster.appendChild(img);
+  let title=document.createElement("h3");title.textContent=item.title;
+  let year=document.createElement("small");year.textContent=item.year||"CINEMAX";
+  let actions=document.createElement("div");actions.className="actions";
+  let watch=document.createElement("button");watch.className="red";watch.textContent="▶ Watch";watch.onclick=()=>watchItem(item);
+  let detail=document.createElement("button");detail.textContent="Details";detail.onclick=()=>showDetails(item);
+  let save=document.createElement("button");save.textContent=savedItems.some(x=>x.id===item.id&&x.type===item.type)?"Saved":"My List";save.onclick=()=>saveItem(item,save);
+  let download=document.createElement("button");download.textContent="Download";download.disabled=item.type!=="film";download.onclick=()=>downloadFilm(item);
+  actions.append(watch,detail,save,download);
+  card.append(poster,title,year,actions);results.appendChild(card);
+ });
+}
+function saveItem(item,btn){
+ let exists=savedItems.some(x=>x.id===item.id&&x.type===item.type);
+ if(exists){savedItems=savedItems.filter(x=>!(x.id===item.id&&x.type===item.type));btn.textContent="My List"}
+ else{savedItems.push(item);btn.textContent="Saved"}
+ localStorage.setItem("cinemaxList",JSON.stringify(savedItems));
+}
+function showMyList(){
+ heading.textContent="My List";listBtn.classList.add("active");
+ filmsBtn.classList.remove("active");showsBtn.classList.remove("active");
+ currentItems=savedItems;renderCards(currentItems);
+}
+function showDetails(item){
+ let box=document.getElementById("details");box.style.display="block";box.innerHTML="";
+ let img=document.createElement("img");img.src=posterURL(item);
+ img.onerror=()=>{img.src="https://placehold.co/400x600/171717/ffffff?text=CINEMAX"};
+ let title=document.createElement("h2");title.textContent=item.title;
+ let desc=document.createElement("p");desc.textContent=item.summary||"Information from Internet Archive.";
+ let close=document.createElement("button");close.textContent="Close";close.onclick=()=>box.style.display="none";
+ box.append(img,title,desc,close);box.scrollIntoView({behavior:"smooth"});
+}
+async function getVideo(item){
+ let r=await fetch("https://archive.org/metadata/"+encodeURIComponent(item.id));
+ if(!r.ok)throw Error("Metadata unavailable");
+ let data=await r.json();
+ let file=(data.files||[]).find(f=>/\.(mp4|m4v|webm|ogv)$/i.test(f.name||"")&&!(f.name||"").toLowerCase().includes("thumb"));
+ if(!file)throw Error("No playable video");
+ return "https://archive.org/download/"+encodeURIComponent(item.id)+"/"+encodeURIComponent(file.name);
+}
+async function watchItem(item){
+ if(item.type==="show"){alert("TVmaze provides show information, not playable episode videos.");return}
+ playlist=currentItems.filter(x=>x.type==="film");
+ if(!playlist.some(x=>x.id===item.id))playlist=[item];
+ currentIndex=playlist.findIndex(x=>x.id===item.id);
+ await playCurrent();
+}
+async function playCurrent(){
+ let item=playlist[currentIndex];if(!item)return;
+ message.textContent="Finding video...";
+ try{
+  let url=await getVideo(item);
+  playingTitle.textContent=item.title;
+  playerBox.style.display="block";
+  video.src=url;video.load();
+  video.play().catch(()=>{});
+  playBtn.textContent="Ⅱ";
+  playerBox.scrollIntoView({behavior:"smooth"});
+  message.textContent="";
+ }catch(e){message.textContent="No playable video found for "+item.title}
+}
+function togglePlay(){if(video.paused)video.play().catch(()=>{});else video.pause()}
+video.addEventListener("play",()=>playBtn.textContent="Ⅱ");
+video.addEventListener("pause",()=>playBtn.textContent="▶");
+function nextVideo(){if(currentIndex<playlist.length-1){currentIndex++;playCurrent()}else alert("Last video in playlist")}
+function previousVideo(){if(video.currentTime>3){video.currentTime=0}else if(currentIndex>0){currentIndex--;playCurrent()}}
+video.addEventListener("ended",()=>{if(currentIndex<playlist.length-1){currentIndex++;playCurrent()}});
+function seekBy(s){if(Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+s))}
+video.addEventListener("timeupdate",()=>{
+ if(!Number.isFinite(video.duration))return;
+ progress.value=video.currentTime/video.duration*100;
+ currentTime.textContent=formatTime(video.currentTime);
+ duration.textContent=formatTime(video.duration);
+});
+progress.addEventListener("input",e=>{if(Number.isFinite(video.duration))video.currentTime=video.duration*e.target.value/100});
+function formatTime(s){if(!Number.isFinite(s))return "0:00";let m=Math.floor(s/60),sec=Math.floor(s%60);return m+":"+(sec<10?"0":"")+sec}
+volume.addEventListener("input",e=>{video.volume=Number(e.target.value);video.muted=false});
+function toggleMute(){video.muted=!video.muted}
+
+async function enterFullscreenAndRotate(){
+ try{
+  if(!document.fullscreenElement){
+   if(playerBox.requestFullscreen)await playerBox.requestFullscreen();
+   else if(video.webkitEnterFullscreen){video.webkitEnterFullscreen();return}
+  }
+  if(screen.orientation?.lock){
+   await screen.orientation.lock("landscape");
+  }
+ }catch(e){
+  alert("Fullscreen or automatic rotation was blocked by your browser. Turn on Auto-rotate and rotate your phone sideways.");
+ }
+}
+async function rotateScreen(){
+ try{
+  if(!document.fullscreenElement){
+   alert("Tap Fullscreen + Rotate first. Chrome usually requires fullscreen before locking landscape.");
+   return;
+  }
+  if(screen.orientation?.lock)await screen.orientation.lock("landscape");
+  else alert("Your browser does not support automatic rotation. Turn on Auto-rotate.");
+ }catch(e){alert("Turn on Auto-rotate on your phone and rotate it sideways.")}
+}
+function stopVideo(){
+ video.pause();video.removeAttribute("src");video.load();
+ playerBox.style.display="none";
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+}
+document.addEventListener("fullscreenchange",()=>{
+ if(!document.fullscreenElement&&screen.orientation?.unlock){
+  screen.orientation.unlock();
+ }
+});
+searchContentDefault();
+</script>
+</body>
+</html>
